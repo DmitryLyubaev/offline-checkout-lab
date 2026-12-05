@@ -95,15 +95,15 @@ Design rule without a test: the stock deduction and the movement are written ins
 
 ## Results
 
-**Local run, 5 Dec 2026, 21:21 UTC**, Windows, Node 24.14, PostgreSQL 16 in Docker. Code as committed in `15c3d96`.
+**Local run, 5 Dec 2026, 21:37 UTC**, Windows, Node 24.14, PostgreSQL 16 in Docker. The code was the tree of the commit that added `docs/design.md`; only this results text changed after the run.
 
 - `npm run verify`:
   - typecheck clean;
   - Vitest unit 65/65 (6 files);
   - Vitest integration 28/28 (5 files);
   - Playwright 8/8 (2.7 min).
-- `npm run test:mutants`: **5 of 5 mutants killed**, with every baseline passing. Five earlier consecutive runs gave the same result.
-- `offline-restart.spec.ts` passed 3/3 with `--repeat-each=3`.
+- `npm run test:mutants`: **5 of 5 mutants killed**, with every baseline passing.
+- Earlier runs of the same code: the mutation check gave 5 of 5 in five consecutive runs, and `offline-restart.spec.ts` passed 3/3 with `--repeat-each=3`.
 
 There is no GitHub Actions run yet. The repository is local only, and `.github/workflows/ci.yml` (verify, then mutants, against a Postgres 16 service) runs once it is pushed.
 
@@ -118,6 +118,7 @@ tests/unit|int|e2e/      Vitest (fake-indexeddb), Vitest on real Postgres, Playw
 tests/support/           server process control, fault proxy, IndexedDB reader
 tests/demo/              the scripted demo and its frame recorder
 mutants/                 the five broken patches and their test mapping
+docs/design.md           design: approaches, data model, API, acceptance tests
 ```
 
 ## Not in this version
