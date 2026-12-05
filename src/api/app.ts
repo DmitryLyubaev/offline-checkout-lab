@@ -3,6 +3,7 @@ import type pg from 'pg';
 import type { AllocationRequest } from '../shared/types.ts';
 import { allocate } from './allocations.ts';
 import { addStock, getLabState, resetLab } from './lab.ts';
+import { recordServerSale } from './sales.ts';
 
 export interface AppDeps {
   pool: pg.Pool;
@@ -22,6 +23,11 @@ export function buildApp({ pool, labMode, logger = false }: AppDeps): FastifyIns
       return reply.code(result.status).send(result.body);
     },
   );
+
+  app.post('/api/sales', async (req, reply) => {
+    const result = await recordServerSale(pool, req.body);
+    return reply.code(result.status).send(result.body);
+  });
 
   if (labMode) {
     app.get('/api/lab/state', async () => getLabState(pool));
