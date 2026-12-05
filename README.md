@@ -82,6 +82,7 @@ Design rule without a test: the stock deduction and the movement are written ins
 | 5 | Allowance used up | `tests/e2e/exhausted.spec.ts`, `sales.test.ts` | Without the allowance check a second sale is queued; a double deduction would take on hand below 0, which the schema rejects. |
 | 6 | Two tabs race for the last unit | `tests/e2e/two-tab-race.spec.ts` (20 rounds), `tests/unit/till-store.test.ts` (100 rounds) | Reading the allowance outside the write transaction lets both tabs sell. |
 | 7 | Two tills race for the last unit | `tests/int/allocations.test.ts` (5 concurrent requests, 10 rounds) | Checking availability without the row lock grants the unit twice. |
+| 8 | Cash typed while **Resume** is still loading the parked basket | `exhausted.spec.ts` | The test holds the IndexedDB `parked` store busy while it types. A Resume that clears **Tendered** after its storage read wipes what was typed. CI's first run caught this on a slower machine. |
 
 **Mutation check.** `npm run test:mutants` applies each patch in `mutants/` to a temporary worktree of `HEAD`. It first checks that the named tests pass without the patch, then requires every one of them to fail with it.
 
@@ -95,17 +96,16 @@ Design rule without a test: the stock deduction and the movement are written ins
 
 ## Results
 
-**Local run, 5 Dec 2026, 21:37 UTC**, Windows, Node 24.14, PostgreSQL 16 in Docker. The code was the tree of the commit that added `docs/design.md`; only this results text changed after the run.
+**GitHub Actions run [47575775751](https://github.com/DmitryLyubaev/offline-checkout-lab/actions/runs/47575775751)**, 5 Dec 2026, on commit `bbe0fea`: Ubuntu, Node 22, a PostgreSQL 16 service.
 
-- `npm run verify`:
+- `verify` job:
   - typecheck clean;
   - Vitest unit 65/65 (6 files);
   - Vitest integration 28/28 (5 files);
-  - Playwright 8/8 (2.7 min).
-- `npm run test:mutants`: **5 of 5 mutants killed**, with every baseline passing.
-- Earlier runs of the same code: the mutation check gave 5 of 5 in five consecutive runs, and `offline-restart.spec.ts` passed 3/3 with `--repeat-each=3`.
+  - Playwright 10/10.
+- `mutants` job: **5 of 5 mutants killed**, with every baseline passing.
 
-There is no GitHub Actions run yet. The repository is local only, and `.github/workflows/ci.yml` (verify, then mutants, against a Postgres 16 service) runs once it is pushed.
+The same code also passed locally on Windows with Node 24.14: verify, then 5 of 5 mutants. Earlier local runs gave 5 of 5 mutants in five consecutive runs, and `offline-restart.spec.ts` passed 3/3 with `--repeat-each=3`.
 
 ## Project layout
 
