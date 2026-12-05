@@ -1,11 +1,14 @@
 import type pg from 'pg';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
+import { resetLab } from '../../src/api/lab.ts';
 import { createTestPool } from '../support/test-db.ts';
 
 const pool = createTestPool();
 let client: pg.PoolClient;
 
 beforeEach(async () => {
+  // Start from the seed: other int files leave their last test's rows behind, and file order varies.
+  await resetLab(pool);
   client = await pool.connect();
   await client.query('begin');
 });
