@@ -33,6 +33,13 @@ test('POST /api/lab/reset restores the seed', async () => {
   expect((await state()).counts.movements).toBe(0);
 });
 
+test('reset while the lab state is being read never fails', async () => {
+  // The page reads the lab state on load while a test may be resetting: both must succeed.
+  for (let round = 0; round < 30; round++) {
+    await expect(Promise.all([reset(), state(), state(), reset(), state()])).resolves.toBeDefined();
+  }
+});
+
 test('health answers ok', async () => {
   const res = await app().inject({ method: 'GET', url: '/api/health' });
   expect(res.json()).toEqual({ ok: true });

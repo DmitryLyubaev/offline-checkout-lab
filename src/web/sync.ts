@@ -26,6 +26,22 @@ async function recordContact(db: TillDb, ok: boolean): Promise<void> {
   await db.meta.put({ key: 'lastContact', value: { ok, at: new Date().toISOString() } });
 }
 
+/** 502/504 come from the web server's proxy when the API itself cannot be reached. */
+const gatewayFailure = (status: number) => status === 502 || status === 504;
+
+/** Ask the API whether it is up, and remember the answer for the connection indicator. */
+export async function checkServer(db: TillDb, fetchFn: FetchLike = defaultFetch): Promise<boolean> {
+  let ok = false;
+  try {
+    const res = await fetchFn('/api/health');
+    ok = res.ok;
+  } catch {
+    ok = false;
+  }
+  await recordContact(db, ok);
+  return ok;
+}
+
 async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
@@ -64,7 +80,7 @@ export function syncPending(
         result.stillPending++;
         continue;
       }
-      await recordContact(db, true);
+      await recordContact(db, !gatewayFailure(res.status));
       const body = await readJson(res);
 
       if (res.status === 200 || res.status === 201) {
@@ -85,6 +101,7 @@ export function syncPending(
       } else {
         await db.sales.update(sale.saleId, { lastAttemptAt: attemptAt, lastError: `server error ${res.status}` });
         result.stillPending++;
+        if (gatewayFailure(res.status)) offline = true;
       }
     }
     return result;
@@ -124,7 +141,7 @@ export function checkStock(db: TillDb, opts: { tillId: string; fetchFn?: FetchLi
       await recordContact(db, false);
       return 'unreachable';
     }
-    await recordContact(db, true);
+    await recordContact(db, !gatewayFailure(res.status));
 
     if (res.status === 200 || res.status === 201) {
       const body = (await readJson(res)) as AllocationResponse | null;

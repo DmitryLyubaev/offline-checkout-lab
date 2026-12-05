@@ -36,8 +36,21 @@ export async function getLabState(pool: pg.Pool): Promise<LabState> {
 
 /** Back to the seed: no allocations, sales or movements, and one Lab Mug on hand. */
 export async function resetLab(pool: pg.Pool): Promise<void> {
-  await pool.query('truncate inventory_movements, sales, till_allocations');
-  await pool.query('update products set on_hand = 1 where product_id = $1', [PRODUCT.productId]);
+  // Row deletes, not TRUNCATE: TRUNCATE's table locks deadlock with a concurrent lab-state read.
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query('delete from inventory_movements');
+    await client.query('delete from sales');
+    await client.query('delete from till_allocations');
+    await client.query('update products set on_hand = 1 where product_id = $1', [PRODUCT.productId]);
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function addStock(pool: pg.Pool, units: number): Promise<void> {

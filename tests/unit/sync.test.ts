@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { Receipt } from '../../src/shared/types.ts';
 import { TillDb } from '../../src/web/db.ts';
-import { checkStock, replayLastUpload, syncPending, type FetchLike } from '../../src/web/sync.ts';
+import { checkServer, checkStock, replayLastUpload, syncPending, type FetchLike } from '../../src/web/sync.ts';
 import { recordSale } from '../../src/web/till-store.ts';
 
 const MUG = [{ productId: 'LAB-MUG', qty: 1, unitPriceCents: 1200 }];
@@ -85,6 +85,13 @@ test('a 503 leaves the sale pending with lastError but counts as contact', async
   expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: true });
 });
 
+test('a 502 from the web server’s proxy means the API is unreachable: pending, no contact', async () => {
+  const { db, sales } = await tillWithSales(1);
+  await syncPending(db, scriptedFetch([{ status: 502 }]).fetchFn);
+  expect((await db.sales.get(sales[0].saleId))?.status).toBe('pending');
+  expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: false });
+});
+
 test('lastUpload holds the exact body that was posted', async () => {
   const { db, sales } = await tillWithSales(1);
   const { fetchFn, calls } = scriptedFetch(['network']);
@@ -148,6 +155,18 @@ test('concurrent checkStock reserves once', async () => {
   ]);
   expect(results.sort()).toEqual(['already_have', 'granted']);
   expect(calls).toHaveLength(1);
+});
+
+test('checkServer records whether the API answered', async () => {
+  const db = new TillDb(`till-${randomUUID()}`);
+  const up = scriptedFetch([{ status: 200, body: { ok: true } }]);
+  expect(await checkServer(db, up.fetchFn)).toBe(true);
+  expect(up.calls[0].url).toBe('/api/health');
+  expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: true });
+  expect(await checkServer(db, scriptedFetch(['network']).fetchFn)).toBe(false);
+  expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: false });
+  // vite preview answers 502 when the API process is down: that is not contact with the API.
+  expect(await checkServer(db, scriptedFetch([{ status: 502 }]).fetchFn)).toBe(false);
 });
 
 test('checkStock: a 409 removes the requested row and returns no_stock', async () => {
