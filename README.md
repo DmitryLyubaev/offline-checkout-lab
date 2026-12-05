@@ -23,7 +23,7 @@ npm run preview                  # built app on http://localhost:5283 (terminal 
 
 Open http://localhost:5283 and follow the demo:
 1. Press **Check stock**.
-2. Stop both servers (Ctrl+C) and press **Pay cash** for a Lab Mug.
+2. Stop both servers (Ctrl+C), then press **Add Lab Mug**, type `20` in **Tendered** and press **Pay cash**.
 3. Close and reopen the browser, and see the sale still *Pending sync*.
 4. Start the servers again and press **Sync now**.
 5. Press **Replay last upload** in the Lab panel.
@@ -32,10 +32,12 @@ Open http://localhost:5283 and follow the demo:
 npm run verify                   # typecheck + unit + integration + browser tests
 npm run test:mutants             # proves each guarantee has a test that fails without it
 npm run demo:record              # re-records evidence/demo.webm
-npm run db:reset                 # dev database back to the seed
+npm run db:reset                 # dev database back to the seed (no till open)
 ```
 
-The browser tests start and stop their own API and web processes, so ports **5283, 3330 and 3331** must be free while they run. PostgreSQL uses **55434**. Settings and defaults are in `.env.example`. Tests use their own database, `offline_checkout_lab_test`.
+To start the demo again while a till is open, press **Reset lab** in the Lab panel. It resets the server and that browser's IndexedDB together. `db:reset` resets only the server, so an open till would keep an allowance the server no longer knows about.
+
+The browser tests start and stop their own API and web processes, so ports **5283, 3330 and 3331** must be free while they run. PostgreSQL uses **55434**. Settings and defaults are in `.env.example`. The API listens on 127.0.0.1 only: its lab endpoints can reset data, so they stay off the network unless you set `API_HOST`. Tests use their own database, `offline_checkout_lab_test`.
 
 ## Where the sale lives
 
@@ -61,9 +63,10 @@ flowchart LR
 - **Browser durability.** **Pay cash** reads the allowance, reduces it, numbers the receipt and queues the sale in **one IndexedDB read-write transaction**. IndexedDB runs overlapping read-write transactions one at a time, across tabs too, so a second tab sees the allowance already used and parks its basket. The service worker precaches the built app, so it loads with the servers down.
 - **Replay safety.** The sync endpoint inserts the sale with `ON CONFLICT (sale_id) DO NOTHING`. Then, in the same transaction, it consumes the allocation with a guarded update (`units_consumed + qty <= units_allocated`), reduces on hand and writes one movement (unique per sale). A repeat of a recorded sale ID returns the **stored** receipt untouched when the body hashes the same, and **409 `sale_id_conflict`** when it differs. Neither path touches stock. A sale is subtracted once: it lowers on hand and frees its reserved unit at the same moment, so *available* is unchanged.
 - **Sync states.** Each sale shows *Pending sync*, *Synced* or *Needs attention*:
-  - **Synced:** the server answered 201, or 200 replayed.
-  - **Needs attention:** the server answered 409 or 422, and the reason is shown.
-  - **Pending sync:** a network error, or the web server reporting the API down (502), leaves the sale pending for the next **Sync now**.
+  - **Synced:** the API answered 201, or 200 replayed, with a receipt for that same sale ID.
+  - **Needs attention:** the API refused the sale with 409 or 422 and one of its own error codes, and the reason is shown.
+  - **Pending sync:** anything else leaves the sale pending for the next **Sync now**, with the last error shown. That covers a network error, the web server reporting the API down (502), and any reply the till cannot recognise as the API's.
+- **Stock requests.** **Check stock** grants an allowance only when the reply names the same `allocationId` the till sent. It forgets a request only when the API says no (`insufficient_stock`, `not_found`, `invalid_sale`). Any other reply keeps the request, so the next press retries it with the same ID.
 - **Exhausted stock.** With no allowance left, **Pay cash** parks the basket and queues nothing. **Check stock** asks for a new unit and **Resume** brings the basket back.
 
 Design rule without a test: the stock deduction and the movement are written inside the sale's transaction. Proving that would need a fault injected between commit and the movement insert, and the API deliberately has no test-only hooks.
@@ -92,13 +95,13 @@ Design rule without a test: the stock deduction and the movement are written ins
 
 ## Results
 
-**Local run, 5 Dec 2026, 21:01 UTC**, Windows, Node 24.14, PostgreSQL 16 in Docker. Code as committed in `b5ebf4c`.
+**Local run, 5 Dec 2026, 21:21 UTC**, Windows, Node 24.14, PostgreSQL 16 in Docker. Code as committed in `15c3d96`.
 
 - `npm run verify`:
   - typecheck clean;
-  - Vitest unit 57/57 (5 files);
+  - Vitest unit 65/65 (6 files);
   - Vitest integration 28/28 (5 files);
-  - Playwright 8/8 (2.1 min).
+  - Playwright 8/8 (2.7 min).
 - `npm run test:mutants`: **5 of 5 mutants killed**, with every baseline passing. Five earlier consecutive runs gave the same result.
 - `offline-restart.spec.ts` passed 3/3 with `--repeat-each=3`.
 
