@@ -1,0 +1,49 @@
+{
+  "name": "offline-checkout-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "node scripts/db-up.mjs",
+    "db:reset": "tsx scripts/db-reset.ts",
+    "migrate": "tsx scripts/migrate.ts",
+    "start:api": "tsx src/api/main.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 5283 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run --project unit",
+    "test:int": "vitest run --project int",
+    "test:e2e": "npm run build && playwright test",
+    "test:mutants": "node scripts/run-mutants.mjs",
+    "verify": "npm run typecheck && npm run test:unit && npm run test:int && npm run test:e2e",
+    "demo:record": "node scripts/record-demo.mjs"
+  },
+  "dependencies": {
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1"
+  }
+}
