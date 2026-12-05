@@ -82,24 +82,24 @@ export function syncPending(
       }
       await recordContact(db, !gatewayFailure(res.status));
       const body = await readJson(res);
+      const receipt = (body as Partial<SaleResponse> | null)?.receipt;
+      const rejection = (body as Partial<ApiError> | null)?.error;
 
-      if (res.status === 200 || res.status === 201) {
+      // Change a sale's state only on a reply this API would give; anything else leaves it pending.
+      if ((res.status === 200 || res.status === 201) && receipt?.saleId === sale.saleId) {
         await db.sales.update(sale.saleId, {
           status: 'synced',
-          serverReceipt: (body as SaleResponse).receipt,
+          serverReceipt: receipt,
           lastAttemptAt: attemptAt,
           lastError: undefined,
         });
         result.synced++;
-      } else if (res.status >= 400 && res.status < 500) {
-        await db.sales.update(sale.saleId, {
-          status: 'needs_attention',
-          reason: (body as ApiError | null)?.error ?? `http_${res.status}`,
-          lastAttemptAt: attemptAt,
-        });
+      } else if ((res.status === 409 || res.status === 422) && rejection && SALE_REJECTIONS.has(rejection)) {
+        await db.sales.update(sale.saleId, { status: 'needs_attention', reason: rejection, lastAttemptAt: attemptAt });
         result.attention++;
       } else {
-        await db.sales.update(sale.saleId, { lastAttemptAt: attemptAt, lastError: `server error ${res.status}` });
+        const lastError = res.status >= 500 ? `server error ${res.status}` : `unexpected reply ${res.status}`;
+        await db.sales.update(sale.saleId, { lastAttemptAt: attemptAt, lastError });
         result.stillPending++;
         if (gatewayFailure(res.status)) offline = true;
       }
@@ -108,7 +108,10 @@ export function syncPending(
   });
 }
 
-export type StockCheck = 'granted' | 'already_have' | 'no_stock' | 'unreachable';
+export type StockCheck = 'granted' | 'already_have' | 'no_stock' | 'rejected' | 'unreachable';
+
+/** The refusals the sync API gives for a sale; only these may put a sale in needs-attention. */
+const SALE_REJECTIONS = new Set<string>(['sale_id_conflict', 'allocation_exhausted', 'receipt_no_conflict', 'invalid_sale']);
 
 /**
  * Ask the server to set stock aside for this till. A request whose reply was lost is retried with the
@@ -142,16 +145,24 @@ export function checkStock(db: TillDb, opts: { tillId: string; fetchFn?: FetchLi
       return 'unreachable';
     }
     await recordContact(db, !gatewayFailure(res.status));
+    const body = (await readJson(res)) as Partial<AllocationResponse & ApiError> | null;
 
-    if (res.status === 200 || res.status === 201) {
-      const body = (await readJson(res)) as AllocationResponse | null;
-      const units = body?.units ?? row.unitsAllocated;
+    // Grant only on this API's answer to THIS request; drop the request only when the API refused it.
+    if ((res.status === 200 || res.status === 201) && body?.allocationId === row.allocationId && Number.isSafeInteger(body.units)) {
+      const units = body.units as number;
       await db.allowance.update(row.allocationId, { status: 'granted', unitsAllocated: units, remaining: units });
       return 'granted';
     }
-    if (res.status >= 500) return 'unreachable';
-    await db.allowance.delete(row.allocationId);
-    return 'no_stock';
+    if (res.status === 409 && body?.error === 'insufficient_stock') {
+      await db.allowance.delete(row.allocationId);
+      return 'no_stock';
+    }
+    if ((res.status === 404 || res.status === 422) && (body?.error === 'not_found' || body?.error === 'invalid_sale')) {
+      await db.allowance.delete(row.allocationId);
+      return 'rejected';
+    }
+    // Anything else proves nothing either way: keep the request so a retry reuses its allocationId.
+    return 'unreachable';
   });
 }
 

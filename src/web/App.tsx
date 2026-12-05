@@ -21,6 +21,7 @@ const STOCK_MESSAGES = {
   granted: 'Stock allowance granted',
   already_have: 'This till still has stock allowance left',
   no_stock: 'No stock available',
+  rejected: 'The server refused the stock request',
   unreachable: 'Server unreachable — try again',
 } as const;
 
@@ -68,13 +69,21 @@ export function App({ db, persisted }: { db: TillDb; persisted: Promise<Persiste
   };
 
   const onCheckStock = async () => {
-    setMessage(STOCK_MESSAGES[await checkStock(db, { tillId: TILL_ID })]);
+    try {
+      setMessage(STOCK_MESSAGES[await checkStock(db, { tillId: TILL_ID })]);
+    } catch (err) {
+      setMessage(`Stock check failed: ${(err as Error).message}`);
+    }
     await refreshLab();
   };
 
   const onSync = async () => {
-    const r = await syncPending(db);
-    setMessage(`Sync: ${r.synced} synced, ${r.attention} need attention, ${r.stillPending} still pending`);
+    try {
+      const r = await syncPending(db);
+      setMessage(`Sync: ${r.synced} synced, ${r.attention} need attention, ${r.stillPending} still pending`);
+    } catch (err) {
+      setMessage(`Sync failed: ${(err as Error).message}`);
+    }
     await refreshLab();
   };
 

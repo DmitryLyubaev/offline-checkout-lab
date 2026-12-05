@@ -92,6 +92,34 @@ test('a 502 from the web server’s proxy means the API is unreachable: pending,
   expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: false });
 });
 
+test('a 200 without a receipt for this sale leaves it pending (not proof the API recorded it)', async () => {
+  const { db, sales } = await tillWithSales(1);
+  await syncPending(db, scriptedFetch([{ status: 200, body: { ok: true } }]).fetchFn);
+  expect(await db.sales.get(sales[0].saleId)).toMatchObject({ status: 'pending', lastError: expect.stringMatching(/unexpected/) });
+});
+
+test('a non-JSON 200 leaves that sale pending and the pass carries on with the next sale', async () => {
+  const { db, sales } = await tillWithSales(2);
+  let n = 0;
+  const fetchFn: FetchLike = async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    return n++ === 0
+      ? new Response('<html>not the API</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+      : new Response(JSON.stringify({ receipt: receiptFor(body), replayed: false }), { status: 201 });
+  };
+  expect(await syncPending(db, fetchFn)).toEqual({ synced: 1, attention: 0, stillPending: 1 });
+  expect((await db.sales.get(sales[0].saleId))?.status).toBe('pending');
+  expect((await db.sales.get(sales[1].saleId))?.status).toBe('synced');
+});
+
+test('a 404 or 429 without a known API error code leaves the sale pending', async () => {
+  for (const status of [404, 429]) {
+    const { db, sales } = await tillWithSales(1);
+    await syncPending(db, scriptedFetch([{ status, body: { message: 'nope' } }]).fetchFn);
+    expect((await db.sales.get(sales[0].saleId))?.status).toBe('pending');
+  }
+});
+
 test('lastUpload holds the exact body that was posted', async () => {
   const { db, sales } = await tillWithSales(1);
   const { fetchFn, calls } = scriptedFetch(['network']);
@@ -138,7 +166,14 @@ test('checkStock grants an allowance from a 201', async () => {
 
 test('checkStock retries a requested row with the same allocationId after a lost reply', async () => {
   const db = new TillDb(`till-${randomUUID()}`);
-  const { fetchFn, calls } = scriptedFetch(['network', { status: 200, body: { allocationId: 'x', units: 1 } }]);
+  let first = true;
+  const { fetchFn, calls } = scriptedFetch((_u, body) => {
+    if (first) {
+      first = false;
+      return 'network';
+    }
+    return { status: 200, body: { allocationId: body.allocationId, units: 1 } };
+  });
   expect(await checkStock(db, { tillId: 'TILL-01', fetchFn })).toBe('unreachable');
   expect((await db.allowance.toArray())[0]).toMatchObject({ status: 'requested', remaining: 0 });
   expect(await checkStock(db, { tillId: 'TILL-01', fetchFn })).toBe('granted');
@@ -167,6 +202,32 @@ test('checkServer records whether the API answered', async () => {
   expect((await db.meta.get('lastContact'))?.value).toMatchObject({ ok: false });
   // vite preview answers 502 when the API process is down: that is not contact with the API.
   expect(await checkServer(db, scriptedFetch([{ status: 502 }]).fetchFn)).toBe(false);
+});
+
+test('checkStock: a 200 that is not a grant for this request grants nothing and keeps the request', async () => {
+  for (const reply of [
+    { status: 200, body: { ok: true } },
+    { status: 200, body: { allocationId: randomUUID(), units: 1 } },
+  ]) {
+    const db = new TillDb(`till-${randomUUID()}`);
+    expect(await checkStock(db, { tillId: 'TILL-01', fetchFn: scriptedFetch([reply]).fetchFn })).toBe('unreachable');
+    expect(await db.allowance.toArray()).toEqual([expect.objectContaining({ status: 'requested', remaining: 0 })]);
+  }
+});
+
+test('checkStock: an unknown 4xx keeps the request so a lost-reply retry is never dropped', async () => {
+  const db = new TillDb(`till-${randomUUID()}`);
+  expect(await checkStock(db, { tillId: 'TILL-01', fetchFn: scriptedFetch([{ status: 404, body: { message: 'x' } }]).fetchFn })).toBe(
+    'unreachable',
+  );
+  expect((await db.allowance.toArray())[0]).toMatchObject({ status: 'requested' });
+});
+
+test('checkStock: a refusal the API explains (not_found) removes the request', async () => {
+  const db = new TillDb(`till-${randomUUID()}`);
+  const { fetchFn } = scriptedFetch([{ status: 404, body: { error: 'not_found', detail: 'unknown till TILL-01' } }]);
+  expect(await checkStock(db, { tillId: 'TILL-01', fetchFn })).toBe('rejected');
+  expect(await db.allowance.count()).toBe(0);
 });
 
 test('checkStock: a 409 removes the requested row and returns no_stock', async () => {
