@@ -1,0 +1,24 @@
+diff --git a/src/web/till-store.ts b/src/web/till-store.ts
+index 57f7793..72447c2 100644
+--- a/src/web/till-store.ts
++++ b/src/web/till-store.ts
+@@ -26,13 +26,13 @@ export async function recordSale(
+   const qty = input.lines.reduce((n, l) => n + l.qty, 0);
+   const totalCents = input.lines.reduce((n, l) => n + l.qty * l.unitPriceCents, 0);
+ 
++  const allowance = await db.allowance
++    .where('status')
++    .equals('granted')
++    .filter((a) => a.remaining >= qty)
++    .first();
++  if (!allowance) throw new NoAllowance();
+   return db.transaction('rw', db.allowance, db.sales, db.meta, async () => {
+-    const allowance = await db.allowance
+-      .where('status')
+-      .equals('granted')
+-      .filter((a) => a.remaining >= qty)
+-      .first();
+-    if (!allowance) throw new NoAllowance();
+     await db.allowance.update(allowance.allocationId, { remaining: allowance.remaining - qty });
+ 
+     const counter = ((await db.meta.get('receiptCounter'))?.value as number | undefined) ?? 0;

@@ -1,0 +1,13 @@
+diff --git a/src/api/allocations.ts b/src/api/allocations.ts
+index 85ad361..904ea9a 100644
+--- a/src/api/allocations.ts
++++ b/src/api/allocations.ts
+@@ -28,7 +28,7 @@ export async function allocate(pool: pg.Pool, tillId: string, req: Partial<Alloc
+       return { status: 404, body: { error: 'not_found', detail: `unknown till ${tillId}` } };
+     }
+     const product = await client.query<{ on_hand: number }>(
+-      'select on_hand from products where product_id = $1 for update',
++      'select on_hand from products where product_id = $1',
+       [productId],
+     );
+     if (!product.rowCount) {

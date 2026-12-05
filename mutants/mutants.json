@@ -1,0 +1,38 @@
+[
+  {
+    "id": "M1",
+    "breaks": "allowance read outside the IndexedDB write transaction",
+    "patch": "M1-split-allowance-transaction.patch",
+    "commands": ["npx vitest run --project unit tests/unit/till-store.test.ts -t \"racing\""]
+  },
+  {
+    "id": "M2",
+    "breaks": "replay check by sale ID only (payload hash ignored)",
+    "patch": "M2-replay-ignores-payload-hash.patch",
+    "commands": ["npx vitest run --project int tests/int/sales.test.ts -t \"different tendered\""]
+  },
+  {
+    "id": "M3",
+    "breaks": "no row lock (FOR UPDATE) when allocating",
+    "patch": "M3-no-row-lock-on-allocation.patch",
+    "commands": ["npx vitest run --project int tests/int/allocations.test.ts -t \"five concurrent\""]
+  },
+  {
+    "id": "M4",
+    "breaks": "replay path applies the allocation and stock updates again",
+    "patch": "M4-replay-reapplies-deduction.patch",
+    "commands": [
+      "npx vitest run --project int tests/int/sales.test.ts -t \"replay of the same body\"",
+      "npx vitest run --project int tests/int/lost-reply.test.ts -t \"replays to the original receipt\""
+    ]
+  },
+  {
+    "id": "M5",
+    "breaks": "receipt rebuilt on replay instead of returned as stored",
+    "patch": "M5-rebuild-receipt-on-replay.patch",
+    "commands": [
+      "npx vitest run --project int tests/int/sales.test.ts -t \"replay of the same body\"",
+      "npx vitest run --project int tests/int/lost-reply.test.ts -t \"replays to the original receipt\""
+    ]
+  }
+]

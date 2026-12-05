@@ -1,0 +1,16 @@
+diff --git a/src/api/sales.ts b/src/api/sales.ts
+index f349db0..4985a6d 100644
+--- a/src/api/sales.ts
++++ b/src/api/sales.ts
+@@ -62,10 +62,7 @@ export async function recordServerSale(pool: pg.Pool, body: unknown): Promise<Sa
+     }
+ 
+     if (!inserted.rowCount) {
+-      await client.query('rollback');
+-      const replay = await existingSale(pool, payload.saleId, hash);
+-      if (!replay) throw new Error(`sale ${payload.saleId} conflicted but cannot be read`);
+-      return replay;
++      // mutant: carry on and apply the stock deduction again
+     }
+ 
+     const consumed = await client.query(
