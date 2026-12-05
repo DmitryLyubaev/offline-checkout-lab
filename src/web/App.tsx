@@ -88,8 +88,9 @@ export function App({ db, persisted }: { db: TillDb; persisted: Promise<Persiste
   };
 
   const onResume = async (basketId: string) => {
-    setBasket(await resumeParked(db, basketId));
+    // Clear first: cash typed while the stored basket loads must survive.
     setTendered('');
+    setBasket(await resumeParked(db, basketId));
   };
 
   const onReplay = async () => {

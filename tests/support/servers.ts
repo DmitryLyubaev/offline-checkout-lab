@@ -30,7 +30,19 @@ async function waitFor(url: string, up: boolean, timeoutMs = 30_000): Promise<vo
   }
 }
 
-function startProcess(args: string[], env: Record<string, string>, readyUrl: string): Promise<Handle> {
+async function isAnswering(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(2000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function startProcess(args: string[], env: Record<string, string>, readyUrl: string): Promise<Handle> {
+  if (await isAnswering(readyUrl)) {
+    throw new Error(`something is already answering on ${readyUrl}; a server from an earlier test may still be running`);
+  }
   const child: ChildProcess = spawn(process.execPath, args, {
     cwd: root,
     env: { ...process.env, ...env },
@@ -41,18 +53,32 @@ function startProcess(args: string[], env: Record<string, string>, readyUrl: str
   child.stdout?.on('data', (d) => (output += d));
   child.stderr?.on('data', (d) => (output += d));
 
+  const kill = () => {
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    else child.kill('SIGTERM');
+  };
+  // A worker torn down after a failed test must not leave this server holding its port.
+  process.once('exit', kill);
+
   const stop = async () => {
-    if (child.exitCode === null && child.pid) {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-      else child.kill('SIGTERM');
-    }
+    kill();
+    process.off('exit', kill);
     await waitFor(readyUrl, false);
   };
 
-  return waitFor(readyUrl, true).then(
+  // A child that exits before it is ready (for example, port taken) is a failure, even if
+  // something else is answering on its URL.
+  const exited = new Promise<never>((_, reject) =>
+    child.once('exit', (code, signal) =>
+      reject(new Error(`${args.join(' ')} exited before it was ready (code ${code ?? signal})`)),
+    ),
+  );
+  return Promise.race([waitFor(readyUrl, true), exited]).then(
     () => ({ stop }),
     async (err) => {
-      await stop().catch(() => {});
+      kill();
+      process.off('exit', kill);
       throw new Error(`${(err as Error).message}\n--- process output ---\n${output}`);
     },
   );
